@@ -1,7 +1,7 @@
 /*
 
-./build/bkg_composition -i data/bkg_july -o insert_plots/bkg_composition.root
-./build/bkg_composition -i data/bkg_july_minbias -o insert_plots/bkg_composition_minbias.root
+./build/insert_bkg_composition -i data/bkg_july -o insert_plots/bkg_composition.root
+./build/insert_bkg_composition -i data/bkg_july_minbias -o insert_plots/bkg_composition_minbias.root
 
 */
 
@@ -18,14 +18,14 @@
 #include <edm4hep/SimCalorimeterHitCollection.h>
 
 #include "classify_hit.h"
-#include "utils.h"
+#include "input.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -35,7 +35,6 @@ namespace {
 // ----------------------------------------------------------------------------------
 // Constants and structs
 // ----------------------------------------------------------------------------------
-constexpr const char* kCollectionMatch = "HcalEndcapPInsert";
 
 struct OriginInfo {
   // Plot label and ROOT color for one generator-status origin family.
@@ -43,7 +42,7 @@ struct OriginInfo {
   int color;
 };
 
-const std::vector<OriginInfo> kOrigins = {
+constexpr std::array<OriginInfo, 7> kOrigins = {{
     {"DIS", kBlack},
     {"synrad", kRed + 1},
     {"eBrem", kBlue + 1},
@@ -51,55 +50,7 @@ const std::vector<OriginInfo> kOrigins = {
     {"eCoulomb", kGreen + 2},
     {"pBeamGas", kOrange + 7},
     {"other", kGray + 2},
-};
-
-struct Args {
-  std::string input_dir;
-  std::string output_file;
-};
-
-// ----------------------------------------------------------------------------------
-// CLI handling.
-// ----------------------------------------------------------------------------------
-void usage(const char* argv0) {
-  std::cerr << "Usage: " << argv0 << " -i INPUT_DIR -o OUTPUT.root\n";
-}
-
-Args parse_args(int argc, char* argv[]) {
-  Args args;
-
-  for (int i = 1; i < argc; ++i) {
-    const std::string_view arg(argv[i]);
-    if ((arg == "-i" || arg == "--input") && i + 1 < argc) {
-      args.input_dir = argv[++i];
-    } else if ((arg == "-o" || arg == "--output") && i + 1 < argc) {
-      args.output_file = argv[++i];
-    } else {
-      usage(argv[0]);
-      std::exit(1);
-    }
-  }
-
-  if (args.input_dir.empty() || args.output_file.empty()) {
-    usage(argv[0]);
-    std::exit(1);
-  }
-
-  return args;
-}
-
-// ----------------------------------------------------------------------------------
-// Helpers and plotters.
-// ----------------------------------------------------------------------------------
-std::string find_insert_collection(const podio::Frame& frame) {
-  for (const auto& name : frame.getAvailableCollections()) {
-    if (name.find(kCollectionMatch) != std::string::npos &&
-        name.find("Contributions") == std::string::npos) {
-      return name;
-    }
-  }
-  return "";
-}
+}};
 
 void style(TH1D* hist, int color) {
   hist->SetLineColor(color);
@@ -116,7 +67,7 @@ void style(TH1D* hist, int color) {
 int main(int argc, char* argv[]) {
   TH1::AddDirectory(false);
 
-  const auto args = parse_args(argc, argv);
+  const auto args = rates::insert_analysis::parse_args(argc, argv);
   const auto files = rates::find_root_files(args.input_dir);
   if (files.empty()) {
     std::cerr << "No ROOT files found in " << args.input_dir << "\n";
@@ -138,7 +89,6 @@ int main(int argc, char* argv[]) {
   }
 
   std::string insert_collection_name;
-  std::uint64_t n_events = 0;
   rates::FileProgress progress(files.size(), std::cerr);
 
   // Loop over all files.
@@ -156,17 +106,16 @@ int main(int argc, char* argv[]) {
 
       podio::Frame frame(std::move(data));
       if (insert_collection_name.empty()) {
-        insert_collection_name = find_insert_collection(frame);
+        insert_collection_name = rates::insert_analysis::find_insert_collection(frame);
       }
       if (insert_collection_name.empty() || !rates::has_collection(frame, insert_collection_name)) continue;
-      ++n_events; // Count events that contribute to the composition sample.
 
       const auto& hits = frame.get<edm4hep::SimCalorimeterHitCollection>(insert_collection_name);
 
       // Loop over insert hits.
       for (const auto& hit : hits) {
         // Sum this hit's contributions before filling one spectrum per origin family.
-        std::vector<double> energy_by_origin(kOrigins.size(), 0.0);
+        std::array<double, kOrigins.size()> energy_by_origin{};
 
         // Loop over all hit contributions.
         for (const auto& contribution : hit.getContributions()) {
@@ -191,10 +140,6 @@ int main(int argc, char* argv[]) {
 
   if (insert_collection_name.empty()) {
     std::cerr << "Failed to find an insert hit collection\n";
-    return 1;
-  }
-  if (n_events == 0) {
-    std::cerr << "No events with insert hits found\n";
     return 1;
   }
 

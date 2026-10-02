@@ -71,6 +71,17 @@ int decode_signed_bits(std::uint64_t cell_id, int offset, int width) {
   return static_cast<int>(static_cast<std::int64_t>(extended));
 }
 
+// Convert the geometry's 5,5,10,10,10,10,10 layout to
+// the 5,5,5,5,10,10,10,10 readout layout.
+int decode_lfhcal_readout_layer(std::uint64_t cell_id) {
+  const int readout_layer = decode_bits(cell_id, kRlayerzOffset, kRlayerzWidth);
+  if (readout_layer < 2) return readout_layer;
+
+  const int layer = decode_bits(cell_id, kLayerzOffset, kLayerzWidth);
+  if (readout_layer == 2) return layer < 5 ? 2 : 3;
+  return readout_layer + 1;
+}
+
 /*
 LFHCAL_geo.cpp uses:
   moduleIDx = (pos8M.x + 270) / 10                      (line 1122)
@@ -207,7 +218,7 @@ int LFHCALCellIDDecoder::get(std::uint64_t cell_id, std::string_view field) cons
   if (field == "passive") return decode_bits(cell_id, kPassiveOffset, kPassiveWidth);
   if (field == "towerx") return decode_bits(cell_id, kTowerxOffset, kTowerxWidth);
   if (field == "towery") return decode_bits(cell_id, kToweryOffset, kToweryWidth);
-  if (field == "rlayerz") return decode_bits(cell_id, kRlayerzOffset, kRlayerzWidth);
+  if (field == "rlayerz") return decode_lfhcal_readout_layer(cell_id);
   if (field == "layerz") return decode_bits(cell_id, kLayerzOffset, kLayerzWidth);
   throw std::invalid_argument("Unknown LFHCAL cellID field");
 }
@@ -286,6 +297,19 @@ HcalEndcapPInsertCellID HcalEndcapPInsertCellIDDecoder::cell(std::uint64_t cell_
       get(cell_id, "x"),
       get(cell_id, "y"),
   };
+}
+
+LFHCALCellPosition HcalEndcapPInsertCellIDDecoder::position_new(std::uint64_t cell_id) const {
+  const int side = get(cell_id, "side");
+  const int column = get(cell_id, "x");
+  const int row = get(cell_id, "y");
+
+  // The new InsertCalorimeter_geo.cpp places 47 mm tiles on a 47.2 mm pitch.
+  // Include the detector's -100 mm world-x placement from forward_insert.xml.
+  const double x_mm = side == 0 ? -370.4 + 47.2 * column : 172.6 - 47.2 * column;
+  const double y_mm = 259.6 - 47.2 * row;
+
+  return LFHCALCellPosition{x_mm, y_mm};
 }
 
 }  // namespace rates

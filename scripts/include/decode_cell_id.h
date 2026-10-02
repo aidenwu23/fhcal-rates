@@ -85,6 +85,7 @@ class HcalEndcapPInsertCellIDDecoder {
  public:
   int get(std::uint64_t cell_id, std::string_view field) const;
   HcalEndcapPInsertCellID cell(std::uint64_t cell_id) const;
+  LFHCALCellPosition position_new(std::uint64_t cell_id) const;
 };
 
 }  // namespace rates

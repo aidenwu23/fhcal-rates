@@ -15,11 +15,15 @@ Inside eic-shell, run:
 The main programs take a ROOT file or a directory of ROOT files. For example:
 
 ```bash
-./build/lfhcal_occupancy -i data/bkg_july -o lfhcal_plots/occupancy.root
+./build/lfhcal_rates -i data/bkg_july -o lfhcal_plots/occupancy.root
 ./build/insert_occupancy -i data/bkg_july -o insert_plots/occupancy.root
 ```
 
-The output ROOT files contain occupancy, hit-rate, and data-rate plots. The insert analysis compares the original cells with two alternative channel layouts.
+The output ROOT files contain occupancy, hit-rate, and data-rate plots. The current analyses live in `lfhcal_analysis/` and `insert_analysis/`; the insert analysis uses the updated physical tile geometry.
+
+Run `./lfhcal_analysis/run_all.sh` to write the LFHCal plots and summary tables to `lfhcal_plots/`. Insert command examples in `insert_analysis/README.md` write to `insert_plots/`.
+
+Legacy analyses live under `old_analysis/` and build executables with an `old_` prefix.
 
 Hits in the same channel are summed within each event before applying a threshold. The standard plots use 0.1 MIP for the LFHCal and 0.5 MIP for the insert; both analyses also scan other thresholds. Each accepted event represents 2 µs of simulated time, which is used to convert fired-event counts and estimated payload sizes into rates.
 

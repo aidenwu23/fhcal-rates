@@ -19,3 +19,7 @@ add_subdirectory(scripts/data_prep)
 add_subdirectory(insert_analysis)
 
 add_subdirectory(lfhcal_analysis)
+
+add_subdirectory(old_analysis/insert_analysis)
+
+add_subdirectory(old_analysis/lfhcal_analysis)
