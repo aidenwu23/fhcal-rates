@@ -27,7 +27,7 @@ void write_chip_rate_contours(TDirectory* parent,
   // Draw chip rate versus fired-channel multiplicity.
   auto* graph_directory = parent->mkdir("graphs");
   parent->cd();
-  const char* title = "LFHCAL mean fired channels per active chip-event;rate [Hz];mean fired channels";
+  const char* title = "LFHCAL mean fired channels per active chip per event;rate [Hz];mean fired channels";
   TCanvas canvas("c_fired_channels_vs_rate", title, 1000, 800);
   canvas.SetGrid();
 

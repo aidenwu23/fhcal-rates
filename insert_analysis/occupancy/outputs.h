@@ -23,14 +23,12 @@ struct ChannelStats {
   rates::HcalEndcapPInsertCellID cell;
   double x_mm = 0.0;
   double y_mm = 0.0;
-  std::uint64_t total_hits = 0;
   std::array<std::uint64_t, kCoefficients.size()> pass_counts{};
 };
 
 struct Outputs {
   Outputs();
   std::unordered_map<std::uint64_t, ChannelStats> channels;
-  std::array<std::unordered_map<int, std::uint64_t>, kNLayers + 1> hits_per_event;
 };
 
 void accumulate_event(Outputs& outputs,

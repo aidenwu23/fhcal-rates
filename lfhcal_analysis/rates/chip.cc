@@ -19,7 +19,7 @@ void initialize_chip_rates(ChipRateCounts& chip_rates) {
       2000.0);
   chip_rates.fired_channels_per_chip_event = new TH1D(
       "h_active_channels",
-      "LFHCAL fired channels per active chip-event;fired channels/chip/event;chip-events",
+      "LFHCAL fired channels per active chip per event;fired channels/chip/event;chip/event counts",
       29,
       -0.5,
       28.5);

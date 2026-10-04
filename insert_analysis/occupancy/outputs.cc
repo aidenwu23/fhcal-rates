@@ -118,11 +118,7 @@ Outputs::Outputs() {
 void accumulate_event(Outputs& outputs,
                       const edm4hep::SimCalorimeterHitCollection& hits,
                       const rates::HcalEndcapPInsertCellIDDecoder& decoder) {
-  struct EventTile {
-    double energy_gev = 0.0;
-    int hit_count = 0;
-  };
-  std::unordered_map<std::uint64_t, EventTile> event_tiles;
+  std::unordered_map<std::uint64_t, double> event_tiles;
   for (const auto& hit : hits) {
     const auto cell_id = static_cast<std::uint64_t>(hit.getCellID());
     const auto cell = decoder.cell(cell_id);
@@ -134,27 +130,16 @@ void accumulate_event(Outputs& outputs,
       stats.x_mm = position.x_mm;
       stats.y_mm = position.y_mm;
     }
-    auto& tile = event_tiles[cell_id];
-    tile.energy_gev += hit.getEnergy();
-    ++tile.hit_count;
+    event_tiles[cell_id] += hit.getEnergy();
   }
 
-  std::array<int, kNLayers + 1> event_hits{};
-  for (const auto& [cell_id, tile] : event_tiles) {
+  for (const auto& [cell_id, energy_gev] : event_tiles) {
     auto& stats = outputs.channels[cell_id];
     for (std::size_t threshold = 0; threshold < kCoefficients.size(); ++threshold) {
       const double threshold_energy_gev = kCoefficients[threshold] * kTileMipGeV;
-      if (tile.energy_gev <= threshold_energy_gev) continue;
+      if (energy_gev <= threshold_energy_gev) continue;
       ++stats.pass_counts[threshold];
     }
-    const double nominal_threshold_gev = kCoefficients[kNominalThresholdIndex] * kTileMipGeV;
-    if (tile.energy_gev <= nominal_threshold_gev) continue;
-    stats.total_hits += tile.hit_count;
-    event_hits[stats.cell.layer - 1] += tile.hit_count;
-    event_hits[kNLayers] += tile.hit_count;
-  }
-  for (int layer = 0; layer <= kNLayers; ++layer) {
-    ++outputs.hits_per_event[layer][event_hits[layer]];
   }
 }
 
@@ -164,17 +149,15 @@ void write_output(TFile& output, const Outputs& outputs, std::uint64_t n_events)
   auto* hit_directory = parent->mkdir("channel_hit_rate");
   auto* data_directory = parent->mkdir("channel_data_rate");
   auto* xy_directory = parent->mkdir("xy");
-  auto* event_directory = parent->mkdir("hits_per_event");
 
   // Keep cell IDs in a table so every rate remains traceable to a physical tile.
   parent->cd();
   TTree channels("channels", "Physical insert tile rates at 0.5 MIP");
-  ULong64_t cell_id = 0, passing_events = 0, total_hits = 0;
+  ULong64_t cell_id = 0, passing_events = 0;
   int side = 0, layer = 0, column = 0, row = 0;
   double x_mm = 0.0, y_mm = 0.0, hit_rate_hz = 0.0, data_rate_gbps = 0.0;
   channels.Branch("cell_id", &cell_id);
   channels.Branch("passing_events", &passing_events);
-  channels.Branch("total_hits", &total_hits);
   channels.Branch("side", &side);
   channels.Branch("layer", &layer);
   channels.Branch("column", &column);
@@ -186,7 +169,6 @@ void write_output(TFile& output, const Outputs& outputs, std::uint64_t n_events)
   for (const auto& [id, stats] : outputs.channels) {
     cell_id = id;
     passing_events = stats.pass_counts[kNominalThresholdIndex];
-    total_hits = stats.total_hits;
     side = stats.cell.side;
     layer = stats.cell.layer;
     column = stats.cell.x;
@@ -218,14 +200,6 @@ void write_output(TFile& output, const Outputs& outputs, std::uint64_t n_events)
     }
     write_histogram(hit_directory, hit_rate, ("c_" + name + "_hit_rate").c_str());
     write_histogram(data_directory, data_rate, ("c_" + name + "_data_rate").c_str());
-
-    auto* event_layer_directory = event_directory->mkdir(name.c_str());
-    TH1D hits("h_hits_evt", (name + ";hits/event;Events").c_str(), 200, 0.0, 2000.0);
-    for (const auto& [count, events] : outputs.hits_per_event[group]) {
-      hits.Fill(count, static_cast<double>(events));
-    }
-    hits.SetEntries(static_cast<double>(n_events));
-    write_histogram(event_layer_directory, hits, "c_hits_evt");
 
     // Tile-index maps preserve the physical layout without spatial rebinning.
     auto* xy_layer_directory = xy_directory->mkdir(name.c_str());

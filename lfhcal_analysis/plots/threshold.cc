@@ -10,7 +10,6 @@
 #include <array>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace rates::lfhcal_analysis::threshold {
@@ -86,53 +85,6 @@ void write_mean_graph(TDirectory* graph_directory,
   graph.Write();
 }
 
-void write_chip_channel_graphs(TDirectory* graph_directory,
-                               TDirectory* canvas_directory,
-                               const std::array<double, kMIPCoefficients.size()>& rates_hz,
-                               const std::array<double, kMIPCoefficients.size()>& means) {
-  // Draw and write fired-channel rate and multiplicity threshold scans.
-  canvas_directory->cd();
-  TCanvas rate_canvas("c_chip_channel_rate_vs_mip",
-                      "LFHCAL mean fired-channel rate per chip;MIP threshold;fired-channel rate [Hz/chip]",
-                      1000,
-                      800);
-  rate_canvas.SetGrid();
-  rate_canvas.SetLogy();
-  TGraph rate_graph(static_cast<int>(kMIPCoefficients.size()), kMIPCoefficients.data(), rates_hz.data());
-  rate_graph.SetName("g_chip_channel_rate_vs_mip");
-  rate_graph.SetTitle("LFHCAL mean fired-channel rate per chip;MIP threshold;fired-channel rate [Hz/chip]");
-  rate_graph.SetMinimum(1.0e4);
-  rate_graph.SetMarkerStyle(20);
-  rate_graph.SetLineWidth(2);
-  rate_graph.Draw("ALP");
-  rates::pad_axes(rate_graph);
-  rate_graph.GetXaxis()->SetLimits(0.0, 1.5);
-  canvas_directory->cd();
-  rate_canvas.Write();
-  graph_directory->cd();
-  rate_graph.Write();
-
-  canvas_directory->cd();
-  TCanvas mean_canvas("c_active_channels_vs_mip",
-                      "LFHCAL mean fired channels per chip-event;MIP threshold;mean fired channels/chip/event",
-                      1000,
-                      800);
-  mean_canvas.SetGrid();
-  mean_canvas.SetLogy();
-  TGraph mean_graph(static_cast<int>(kMIPCoefficients.size()), kMIPCoefficients.data(), means.data());
-  mean_graph.SetName("g_active_channels_vs_mip");
-  mean_graph.SetTitle("LFHCAL mean fired channels per chip-event;MIP threshold;mean fired channels/chip/event");
-  mean_graph.SetMarkerStyle(20);
-  mean_graph.SetLineWidth(2);
-  mean_graph.Draw("ALP");
-  rates::pad_axes(mean_graph);
-  mean_graph.GetXaxis()->SetLimits(0.0, 1.5);
-  canvas_directory->cd();
-  mean_canvas.Write();
-  graph_directory->cd();
-  mean_graph.Write();
-}
-
 void write_total_rate_graph(TDirectory* graph_directory,
                             TDirectory* canvas_directory,
                             const std::array<double, kMIPCoefficients.size()>& rates_gbps) {
@@ -182,13 +134,11 @@ std::array<double, 2> rate_percentiles(const Map& values, double scale) {
 
 void fill_threshold_rates(std::array<ThresholdRateCounts, kMIPCoefficients.size()>& threshold_counts,
                       const EventChannels& event_channels) {
-  // Prepare per-threshold chip channel counts and the unthresholded chip set.
+  // Prepare per-threshold chip channel counts.
   std::array<std::unordered_map<rates::LFHCALChipID, int, rates::LFHCALChipIDHash>, kMIPCoefficients.size()> active_counts;
-  std::unordered_set<rates::LFHCALChipID, rates::LFHCALChipIDHash> event_chips;
 
   // Test every channel against every MIP threshold.
   for (const auto& event_channel : event_channels) {
-    event_chips.insert(event_channel.chip);
     const double mip_gev = channel_mip_energy_gev(event_channel.channel.rlayerz);
 
     // Add passing channels to the matching channel and chip accumulators.
@@ -205,11 +155,9 @@ void fill_threshold_rates(std::array<ThresholdRateCounts, kMIPCoefficients.size(
     // Accumulate every chip that passes this threshold.
     for (const auto& [chip_id, active_count] : active_counts[index]) {
       ++threshold_counts[index].chip_passes[chip_id];
-      threshold_counts[index].total_active_channels += static_cast<std::uint64_t>(active_count);
       threshold_counts[index].chip_payload_bits[chip_id] +=
           (kOverheadBits + kBitsPerHit * static_cast<double>(active_count)) * kSamplesPerEvent;
     }
-    threshold_counts[index].total_chip_instances += event_chips.size();
   }
 }
 
@@ -222,8 +170,6 @@ void write_threshold_rates(TDirectory* parent,
   std::array<std::array<double, kMIPCoefficients.size()>, 2> chip_hit_values{};
   std::array<std::array<double, kMIPCoefficients.size()>, 2> chip_data_values{};
   std::array<double, kMIPCoefficients.size()> mean_chip_data_values{};
-  std::array<double, kMIPCoefficients.size()> chip_channel_rates_hz{};
-  std::array<double, kMIPCoefficients.size()> mean_active_channels{};
   std::array<double, kMIPCoefficients.size()> total_data_rates_gbps{};
 
   // Reduce each threshold's accumulated maps into plotted values.
@@ -246,13 +192,6 @@ void write_threshold_rates(TDirectory* parent,
       total_data_rates_gbps[index] = total_payload_bits / (total_time_sec * 1.0e9);
     }
 
-    // Compute fired-channel occupancy using every raw chip instance as the denominator.
-    if (threshold_counts[index].total_chip_instances > 0) {
-      mean_active_channels[index] = static_cast<double>(threshold_counts[index].total_active_channels) /
-          static_cast<double>(threshold_counts[index].total_chip_instances);
-      chip_channel_rates_hz[index] = mean_active_channels[index] / kEventWindowSec;
-    }
-    
     // Store both requested percentiles for the three tail-rate products.
     for (std::size_t percentile = 0; percentile < kPercentiles.size(); ++percentile) {
       channel_hit_values[percentile][index] = channel_rates[percentile];
@@ -261,7 +200,7 @@ void write_threshold_rates(TDirectory* parent,
     }
   }
 
-  // Write channel, chip, payload, occupancy, and detector-total threshold scans.
+  // Write channel, chip, payload, and detector-total threshold scans.
   auto* channel_hit_directory = parent->mkdir("channel_hit_rate_vs_mip");
   draw_overlay(channel_hit_directory->mkdir("graphs"),
                channel_hit_directory,
@@ -291,11 +230,6 @@ void write_threshold_rates(TDirectory* parent,
                true,
                chip_data_values);
   write_mean_graph(chip_data_graph_directory, chip_data_directory, mean_chip_data_values);
-  auto* chip_channel_directory = parent->mkdir("chip_channel_rate_vs_mip");
-  write_chip_channel_graphs(chip_channel_directory->mkdir("graphs"),
-                            chip_channel_directory,
-                            chip_channel_rates_hz,
-                            mean_active_channels);
   auto* total_rate_directory = parent->mkdir("total_data_rate_vs_mip");
   write_total_rate_graph(total_rate_directory->mkdir("graphs"),
                          total_rate_directory,

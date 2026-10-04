@@ -26,13 +26,12 @@ accept directories, matching their original counterparts.
 Products are under `physical_tiles/`:
 
 - `channels`: tile cell ID, side, physical layer, column, row, world center,
-  passing events, accepted hit multiplicity, hit rate, and payload data rate.
+  passing events, hit rate, and payload data rate.
 - `n_events`: accepted events, including empty events with the insert collection.
 - `channel_hit_rate/` and `channel_data_rate/`: distributions and canvases for
   each physical layer and all layers together.
 - `xy/`: occupancy and hit-rate maps by tile column and row, separated into
   `right` (side 0) and `left` (side 1), for each layer and the layer sum.
-- `hits_per_event/`: thresholded hit multiplicity distributions and canvases.
 - `channel_hit_rate_vs_mip/` and `channel_data_rate_vs_mip/`: p95/p99 scans.
 - `side_data_rate_vs_mip/`: summed channel payload by detector side.
 

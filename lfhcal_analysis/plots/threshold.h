@@ -15,8 +15,6 @@ struct ThresholdRateCounts {
   std::unordered_map<rates::LFHCALChannelID, std::uint64_t, rates::LFHCALChannelIDHash> channel_passes;
   std::unordered_map<rates::LFHCALChipID, std::uint64_t, rates::LFHCALChipIDHash> chip_passes;
   std::unordered_map<rates::LFHCALChipID, double, rates::LFHCALChipIDHash> chip_payload_bits;
-  std::uint64_t total_active_channels = 0;
-  std::uint64_t total_chip_instances = 0;
 };
 
 void fill_threshold_rates(std::array<ThresholdRateCounts, kMIPCoefficients.size()>& threshold_counts,
