@@ -62,6 +62,7 @@ std::size_t VirtualLFHCALPizzaChipIDHash::operator()(const VirtualLFHCALPizzaChi
   return h;
 }
 
+// Map the insert position to a 5 cm grid in its layer.
 VirtualLFHCALChannelID InsertToLFHCALMapper::channel(int layer, double x_mm, double y_mm) const {
   return VirtualLFHCALChannelID{
       layer,
@@ -76,12 +77,11 @@ VirtualLFHCALChannelID InsertToLFHCALMapper::channel(const HcalEndcapPInsertCell
   return channel(cell.layer, x_mm, y_mm);
 }
 
+// Group each 2x2 block of virtual channels across layers into one chip.
 VirtualLFHCALChipID InsertToLFHCALMapper::chip(const VirtualLFHCALChannelID& channel) const {
   return VirtualLFHCALChipID{
       1,
-      // Neighboring channel columns share one chip column on both sides of zero.
       chip_index(channel.ix),
-      // Do the same integer-division grouping in y so one chip covers a 2 by 2 block of channels.
       chip_index(channel.iy),
   };
 }
@@ -92,18 +92,17 @@ VirtualLFHCALPizzaChipID InsertToLFHCALMapper::pizza_chip(int layer,
                                                           int side) const {
   const double angle = std::atan2(y_mm, x_mm - kPizzaCenterXMM);
 
-  // Give each side its own angle from 0 to pi:
-  // side 0 runs from the top edge, around the left, to the bottom edge;
-  // side 1 runs from the bottom edge, around the right, to the top edge.
+  // Measure side 0 from the top edge and side 1 from the bottom edge.
   double side_angle = side == 0 ? angle - 0.5 * kPi : angle + 0.5 * kPi;
 
   // Move negative results into the equivalent 0 to 2*pi range.
   if (side_angle < 0.0) side_angle += 2.0 * kPi;
 
-  // A channel slightly beyond its side's half-circle is assigned to the nearest end of that side.
+  // Assign channels outside the half-circle to its nearest end.
   if (side_angle > 1.5 * kPi) side_angle = 0.0;
   else if (side_angle > kPi) side_angle = kPi;
 
+  // Select one of four angular regions on side 0 or three on side 1.
   int region = 0;
   if (side == 0) {
     if (side_angle >= 0.0 && side_angle < kLeftBoundary0) region = 0;
@@ -125,7 +124,8 @@ VirtualLFHCALPizzaChipID InsertToLFHCALMapper::pizza_chip(int layer,
 
 VirtualLFHCALPizzaChipID InsertToLFHCALMapper::pizza_chip(const VirtualLFHCALChannelID& channel,
                                                           int side) const {
-  // Convert channel position into an angular value.
+
+  // Use the center of the virtual channel for the angular assignment.
   const double x_mm = (static_cast<double>(channel.ix) + 0.5) * kVirtualCellSizeMm;
   const double y_mm = (static_cast<double>(channel.iy) + 0.5) * kVirtualCellSizeMm;
   return pizza_chip(channel.layer, x_mm, y_mm, side);

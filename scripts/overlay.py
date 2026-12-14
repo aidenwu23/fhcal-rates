@@ -2,9 +2,9 @@
 """
 
 python3 scripts/overlay.py \
-    -a lfhcal_plots/performance/energy_res_no_bkg.root -b lfhcal_plots/performance/energy_res.root \
+    -a plots/lfhcal/performance/energy_res_no_bkg.root -b plots/lfhcal/performance/energy_res.root \
     --label-a 'no-bkg' --label-b 'bkg' \
-    -o lfhcal_plots/performance/energy_res_overlay.root
+    -o plots/lfhcal/performance/energy_res_overlay.root
 
 """
 
@@ -31,10 +31,14 @@ def parse_args():
 
 def collect_canvases(directory, prefix=""):
     canvases = {}
+
+    # Loop over ROOT objects in this directory.
     for key in directory.GetListOfKeys():
         name = key.GetName()
         obj = key.ReadObj()
         path = f"{prefix}/{name}" if prefix else name
+
+        # Collect canvases by path.
         if obj.InheritsFrom("TDirectory"):
             canvases.update(collect_canvases(obj, path))
         elif obj.InheritsFrom("TCanvas"):
@@ -42,41 +46,20 @@ def collect_canvases(directory, prefix=""):
     return canvases
 
 
-def ensure_dir(root_file, directory):
-    if not directory:
-        return root_file
-    current = root_file
-    for part in directory.split("/"):
-        next_dir = current.GetDirectory(part)
-        if not next_dir:
-            next_dir = current.mkdir(part)
-        current = next_dir
-    return current
+def first_plot(canvas):
 
-
-def plottables(canvas):
-    out = []
+    # Loop over canvas objects and copy the first histogram or graph.
     for obj in canvas.GetListOfPrimitives():
         if obj.InheritsFrom("TH1") or obj.InheritsFrom("TGraph"):
-            out.append(obj.Clone())
-    return out
-
-
-def set_style(obj, color):
-    if hasattr(obj, "SetLineColor"):
-        obj.SetLineColor(color)
-    if hasattr(obj, "SetMarkerColor"):
-        obj.SetMarkerColor(color)
-    if hasattr(obj, "SetMarkerStyle"):
-        obj.SetMarkerStyle(20)
-    if hasattr(obj, "SetLineWidth"):
-        obj.SetLineWidth(2)
+            return obj.Clone()
 
 
 def draw_overlay(path, canvas_a, canvas_b, out_file, label_a, label_b):
-    objs_a = plottables(canvas_a)
-    objs_b = plottables(canvas_b)
-    if not objs_a and not objs_b:
+    plots = [
+        (first_plot(canvas_a), ROOT.kBlue + 1, label_a),
+        (first_plot(canvas_b), ROOT.kRed + 1, label_b),
+    ]
+    if not any(obj for obj, _, _ in plots):
         return
 
     out_canvas = ROOT.TCanvas(
@@ -85,6 +68,8 @@ def draw_overlay(path, canvas_a, canvas_b, out_file, label_a, label_b):
         1000,
         800,
     )
+
+    # Use a logarithmic axis if either input uses one.
     out_canvas.SetLogx(canvas_a.GetLogx() or canvas_b.GetLogx())
     out_canvas.SetLogy(canvas_a.GetLogy() or canvas_b.GetLogy())
     out_canvas.SetLogz(canvas_a.GetLogz() or canvas_b.GetLogz())
@@ -93,33 +78,29 @@ def draw_overlay(path, canvas_a, canvas_b, out_file, label_a, label_b):
     legend.SetBorderSize(1)
 
     first = True
-    for obj in objs_a:
-        set_style(obj, ROOT.kBlue + 1)
-        draw_opt = "hist" if obj.InheritsFrom("TH1") else "AP"
-        if not first:
-            draw_opt += " same"
-        obj.Draw(draw_opt)
-        if first:
-            first = False
-        legend.AddEntry(obj, label_a, "l")
-        break
 
-    for obj in objs_b:
-        set_style(obj, ROOT.kRed + 1)
-        draw_opt = "hist" if obj.InheritsFrom("TH1") else "P"
-        if not first:
-            draw_opt += " same"
-        obj.Draw(draw_opt)
-        if first:
-            first = False
-        legend.AddEntry(obj, label_b, "l")
-        break
+    # Loop over the two input plots and draw them on shared axes.
+    for obj, color, label in plots:
+        if not obj:
+            continue
+        obj.SetLineColor(color)
+        obj.SetMarkerColor(color)
+        obj.SetMarkerStyle(20)
+        obj.SetLineWidth(2)
+        if obj.InheritsFrom("TH1"):
+            obj.Draw("hist" if first else "hist same")
+        else:
+            obj.Draw("AP" if first else "P same")
+        legend.AddEntry(obj, label, "l")
+        first = False
 
     legend.Draw()
+    directory = out_file
 
-    directory = str(Path(path).parent)
-    out_dir = ensure_dir(out_file, "" if directory == "." else directory)
-    out_dir.cd()
+    # Loop over the original directory names to reproduce the output path.
+    for part in Path(path).parent.parts:
+        directory = directory.GetDirectory(part) or directory.mkdir(part)
+    directory.cd()
     out_canvas.Write()
     out_file.cd()
 
@@ -140,10 +121,12 @@ def main():
     if not output or output.IsZombie():
         raise SystemExit(f"Failed to open {args.output}")
 
+    # Match canvases by path across both files.
     canvases_a = collect_canvases(input_a)
     canvases_b = collect_canvases(input_b)
     common_paths = sorted(set(canvases_a) & set(canvases_b))
 
+    # Loop over matching canvases.
     for path in common_paths:
         draw_overlay(
             path,

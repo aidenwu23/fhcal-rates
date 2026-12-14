@@ -1,10 +1,10 @@
 # FHCal Rate study
 
-Code for estimating hit occupancy and readout rates in the ePIC LFHCal and forward calorimeter insert from simulated EDM4hep data.
+Code for estimating hit occupancy and readout rates in the ePIC LFHCal and forward calorimeter insert from EICrecon CALOROC hits.
 
 ## Build
 
-Inside eic-shell, run:
+Inside eic-shell, run
 
 ```bash
 ./build.sh
@@ -12,25 +12,23 @@ Inside eic-shell, run:
 
 ## Run
 
-The main programs take a ROOT file or a directory of ROOT files. For example:
+The main programs take a ROOT file or a directory of ROOT files containing `LFHCALCALOROCHits` or `HcalEndcapPInsertCALOROCHits`, respectively. Use the same ePIC geometry as the simulation, with eight LFHCal readout layers and a square-tile insert.
 
 ```bash
-./build/lfhcal_rates -i data/bkg_july -o lfhcal_plots/occupancy.root
-./build/insert_occupancy -i data/bkg_july -o insert_plots/occupancy.root
+./build/lfhcal_main -i data/caloroc -o plots/lfhcal/occupancy.root
+./build/insert_main -i data/caloroc -o plots/insert/occupancy.root
 ```
 
-The output ROOT files contain occupancy, hit-rate, and data-rate plots. The current analyses live in `lfhcal_analysis/` and `insert_analysis/`; the insert analysis uses the updated physical tile geometry.
+The output ROOT files contain occupancy, hit-rate, and data-rate plots. See [lfhcal/](lfhcal/README.md) and [insert/](insert/README.md) for details.
 
-Run `./lfhcal_analysis/run_all.sh` to write the LFHCal plots and summary tables to `lfhcal_plots/`. Insert command examples in `insert_analysis/README.md` write to `insert_plots/`.
+Legacy analyses live under `archive/` and build executables with an `old_` prefix.
 
-Legacy analyses live under `old_analysis/` and build executables with an `old_` prefix.
+Each event represents 2 us of simulated time. Hit rates count every CALOROC hit, including repeated hits on the same channel. Occupancy counts each active channel once per event. Both analyses assume 32 bits per stored 1A sample. LFHCal adds 128 bits per occupied sampling tick on each chip.
 
-Hits in the same channel are summed within each event before applying a threshold. The standard plots use 0.1 MIP for the LFHCal and 0.5 MIP for the insert; both analyses also scan other thresholds. Each accepted event represents 2 µs of simulated time, which is used to convert fired-event counts and estimated payload sizes into rates.
-
-To download and filter datasets from a Rucio metadata list, run:
+Save the Rucio dataset list for the matching geometry as `data/metadata/bkg.txt`, then run
 
 ```bash
-python3 scripts/data_prep/run_bkg.py 0 9 -o data/bkg_july --list data/metadata/bkg_july_minbias.txt
+python3 scripts/data_prep/run_reco_bkg.py 0 9 -o data/caloroc --list data/metadata/bkg.txt
 ```
 
-The indices select an inclusive, zero-based range from the list. This step requires a working Rucio environment. `scripts/data_prep/run_reco_bkg.py` also runs EICrecon after filtering.
+The indices select an inclusive, zero-based range from the list. This step requires Rucio and EICrecon with FHCal digitization (`feat/lfhcal-integration`).

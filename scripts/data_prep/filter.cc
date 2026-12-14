@@ -10,81 +10,37 @@
 #include <podio/ROOTReader.h>
 #include <podio/ROOTWriter.h>
 
-#include <cstdlib>
+#include "../../src/Arguments.h"
+
 #include <iostream>
 #include <string>
-#include <string_view>
 #include <vector>
 
-namespace {
-
-struct Args {
-  std::string input;
-  std::string output;
-};
-
-void usage(const char* argv0) {
-  std::cerr << "Usage: " << argv0 << " -i INPUT.root -o OUTPUT.root\n";
-}
-
-Args parse_args(int argc, char* argv[]) {
-  Args args;
-  for (int i = 1; i < argc; ++i) {
-    const std::string_view v(argv[i]);
-    if ((v == "-i" || v == "--input") && i + 1 < argc) {
-      args.input = argv[++i];
-    } else if ((v == "-o" || v == "--output") && i + 1 < argc) {
-      args.output = argv[++i];
-    } else {
-      usage(argv[0]);
-      std::exit(1);
-    }
-  }
-  if (args.input.empty() || args.output.empty()) {
-    usage(argv[0]);
-    std::exit(1);
-  }
-  return args;
-}
-
-bool keepCollection(const std::string& name) {
-  return name == "EventHeader" || name == "MCParticles" || name.find("LFHCAL") != std::string::npos ||
-         name.find("HcalEndcapPInsert") != std::string::npos;
-}
-
-std::vector<std::string> keptCollections(const podio::Frame& frame) {
-  std::vector<std::string> kept;
-  for (const auto& name : frame.getAvailableCollections()) {
-    if (keepCollection(name)) {
-      kept.emplace_back(name);
-    }
-  }
-  return kept;
-}
-
-} // namespace
-
 int main(int argc, char* argv[]) {
-  const Args args = parse_args(argc, argv);
-
+  const auto args = rates::parseArguments(argc, argv);
   podio::ROOTReader reader;
-  reader.openFile(args.input);
+  reader.openFile(args.input.string());
+  podio::ROOTWriter writer(args.output.string());
 
-  const std::string category = "events";
-  const auto entries = reader.getEntries(category);
+  const auto entries = reader.getEntries("events");
 
-  podio::ROOTWriter writer(args.output);
-
-  std::size_t written = 0;
+  // Loop over simulation events.
   for (std::size_t i = 0; i < entries; ++i) {
-    auto data = reader.readEntry(category, i);
-    podio::Frame frame(std::move(data));
-    const auto kept = keptCollections(frame);
-    writer.writeFrame(frame, category, kept);
-    ++written;
+    podio::Frame frame(reader.readEntry("events", i));
+    std::vector<std::string> kept;
+
+    // Loop over collections and keep event headers, MC particles and both calorimeters.
+    for (const auto& name : frame.getAvailableCollections()) {
+      if (name == "EventHeader" || name == "MCParticles" ||
+          name.find("LFHCAL") != std::string::npos || name.find("HcalEndcapPInsert") != std::string::npos) {
+        kept.push_back(name);
+      }
+    }
+
+    // Write the selected collections for this event.
+    writer.writeFrame(frame, "events", kept);
   }
 
   writer.finish();
-  std::cout << "wrote " << written << " events to " << args.output << '\n';
-  return 0;
+  std::cout << "wrote " << entries << " events to " << args.output << '\n';
 }

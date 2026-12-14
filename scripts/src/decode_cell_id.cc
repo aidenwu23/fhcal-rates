@@ -47,15 +47,12 @@ constexpr int kRlayerzWidth = 4;
 constexpr int kLayerzOffset = kRlayerzOffset + kRlayerzWidth;
 constexpr int kLayerzWidth = 4;
 
-// Builld a mask with "width" low bits set.
+// Mask the low bits of a readout field.
 std::uint64_t bit_mask(int width) {
   return (1ULL << width) - 1ULL;
 }
 
-// Decode one DD4hep bitfield:
-//   1. shift the target field down to bit 0
-//   2. mask away all other bits
-//   3. cast to int for downstream indexing
+// Extract one unsigned DD4hep field.
 int decode_bits(std::uint64_t cell_id, int offset, int width) {
   return static_cast<int>((cell_id >> offset) & bit_mask(width));
 }
@@ -67,16 +64,17 @@ int decode_signed_bits(std::uint64_t cell_id, int offset, int width) {
     return static_cast<int>(raw);
   }
 
+  // Extend the sign of a negative coordinate.
   const std::uint64_t extended = raw | ~bit_mask(width);
   return static_cast<int>(static_cast<std::int64_t>(extended));
 }
 
-// Convert the geometry's 5,5,10,10,10,10,10 layout to
-// the 5,5,5,5,10,10,10,10 readout layout.
+// Remap the legacy 5,5,10,10,10,10,10 geometry to eight readout layers.
 int decode_lfhcal_readout_layer(std::uint64_t cell_id) {
   const int readout_layer = decode_bits(cell_id, kRlayerzOffset, kRlayerzWidth);
   if (readout_layer < 2) return readout_layer;
 
+  // Split the third legacy readout layer into two groups of five tiles.
   const int layer = decode_bits(cell_id, kLayerzOffset, kLayerzWidth);
   if (readout_layer == 2) return layer < 5 ? 2 : 3;
   return readout_layer + 1;
@@ -168,24 +166,15 @@ constexpr int kInsertYWidth = 16;
 
 }  // namespace
 
-
-// Combine the channel fields into one hash value.
-// This lets LFHCALChannelID work as a lookup value in unordered_map / unordered_set.
 std::size_t LFHCALChannelIDHash::operator()(const LFHCALChannelID& channel) const {
 
   std::size_t h = 0;
 
-  // Hash-combine pattern:
-  //   hash current field
-  //   add a mixing constant
-  //   mix with previous accumulated hash
-  //
-  // The constant 0x9e3779b9 is commonly used in boost-style hash combining.  
   const auto mix = [&](int value) {
     h ^= std::hash<int>{}(value) + 0x9e3779b9 + (h << 6) + (h >> 2);
   };
 
-  // Channel identity = transverse cell location & readout layer. (via rlayerz).
+  // Identify a channel by tower position and readout layer.
   mix(channel.moduleIDx);
   mix(channel.moduleIDy);
   mix(channel.moduletype);
@@ -208,8 +197,7 @@ std::size_t LFHCALChipIDHash::operator()(const LFHCALChipID& chip) const {
   return h;
 }
 
-// Decode a LFHCAL DD4hep field from the packed 64-bit cell_id.
-// Field offsets and widths come from the LFHCAL readout string.
+// Decode the requested LFHCal readout field.
 int LFHCALCellIDDecoder::get(std::uint64_t cell_id, std::string_view field) const {
   if (field == "system") return decode_bits(cell_id, kSystemOffset, kSystemWidth);
   if (field == "moduleIDx") return decode_bits(cell_id, kModuleIDxOffset, kModuleIDxWidth);
@@ -223,7 +211,7 @@ int LFHCALCellIDDecoder::get(std::uint64_t cell_id, std::string_view field) cons
   throw std::invalid_argument("Unknown LFHCAL cellID field");
 }
 
-// Assign a cell_id to a channel_id (all cells that share transverse location in a layer).
+// Group tiles in the same tower and readout layer into one channel.
 LFHCALChannelID LFHCALCellIDDecoder::channel(std::uint64_t cell_id) const {
   return LFHCALChannelID{
       get(cell_id, "moduleIDx"),
@@ -235,6 +223,7 @@ LFHCALChannelID LFHCALCellIDDecoder::channel(std::uint64_t cell_id) const {
   };
 }
 
+// Assign one chip to each 4M module and one to each half of an 8M module.
 LFHCALChipID LFHCALCellIDDecoder::decode_chip(std::uint64_t cell_id) const {
   const int module_id_x = get(cell_id, "moduleIDx");
   const int module_id_y = get(cell_id, "moduleIDy");
@@ -279,6 +268,7 @@ LFHCALCellPosition LFHCALCellIDDecoder::position(const LFHCALChipID& chip) const
   };
 }
 
+// Decode the insert address with signed x and y indices.
 int HcalEndcapPInsertCellIDDecoder::get(std::uint64_t cell_id, std::string_view field) const {
   if (field == "system") return decode_bits(cell_id, kInsertSystemOffset, kInsertSystemWidth);
   if (field == "side") return decode_bits(cell_id, kInsertSideOffset, kInsertSideWidth);
