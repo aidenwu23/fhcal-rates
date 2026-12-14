@@ -30,5 +30,3 @@ Save the Rucio dataset list for the matching geometry as `data/metadata/bkg.txt`
 ```bash
 python3 scripts/data_prep/run_reco_bkg.py 0 9 -o data/caloroc --list data/metadata/bkg.txt
 ```
-
-The indices select an inclusive, zero-based range from the list. This step requires Rucio and EICrecon with FHCal digitization (`feat/lfhcal-integration`).
